@@ -15,6 +15,7 @@ const out = resolve(root, 'packages/plugins/bili-receiver/src/proto-text.ts')
 const FILES = [
   ['SEND_GIFT_V2_PROTO', 'SEND_GIFT_V2.proto'],
   ['INTERACT_WORD_V2_PROTO', 'INTERACT_WORD_V2.proto'],
+  ['ONLINE_RANK_V3_PROTO', 'ONLINE_RANK_V3.proto'],
 ]
 
 const lines = [

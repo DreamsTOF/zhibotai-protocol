@@ -1,0 +1,132 @@
+syntax = "proto3";
+
+// 直播间高能榜（ONLINE_RANK_V3）的 data.pb。
+//
+// 字段号与类型来自真机帧走查（docs/temp/re/capture.md：84 帧 / 586 条榜单项，跨 17 个直播间）：
+//   根 field 1 恒为 "online_rank"（榜单类型），榜单项在 field 3；field 2 在全部样本中缺席。
+//   对照 blive-proto 的 EventOnlineRank（rank_type=1 / list=2 / online_list=3）可知 V3 帧只填 online_list。
+// 榜单项的 uinfo 与 INTERACT_WORD_V2 / SEND_GIFT_V2 的 UserInfo 同形，故本文件自带一份拷贝
+// （pb.ts 每个 .proto 一个独立 Root，同名 message 不能跨文件复用）。
+message OnlineRankV3 {
+  string rank_type = 1;
+  // ONLINE_RANK_V2 的榜单字段：V3 帧里未观测到，保留字段号以免与线上语义错位。
+  repeated OnlineRankUser list = 2;
+  repeated OnlineRankUser online_list = 3;
+}
+
+message OnlineRankUser {
+  // 神秘用户（is_mystery）没有 uid：真实样本里 586 项有 33 项缺此字段。
+  int64 uid = 1;
+  string face = 2;
+  // score 是字符串数字（如 "520"），与 ONLINE_RANK_V2 的 data.list[n].score 口径一致。
+  string score = 3;
+  string uname = 4;
+  uint32 rank = 5;
+  // 仅舰长/提督/总督项出现（proto3 零值不编码）。
+  uint32 guard_level = 6;
+  bool is_mystery = 7;
+  UserInfo uinfo = 8;
+}
+
+message UserInfo {
+  uint64 uid = 1;
+  Base base = 2;
+  Medal medal = 3;
+  Wealth wealth = 4;
+  Title title = 5;
+  Guard guard = 6;
+  UserHeadFrame uhead_frame = 7;
+  GuardLeader guard_leader = 8;
+  // 神秘/匿名用户的风控标识：只在缺 uid 的榜单项上出现（实测 5/84 帧）。
+  AnonUserInfo anon = 9;
+}
+
+// 语义未确认：只按真机 wire 形态保留（1=1、2="RA_..."、3="RA_<room>_1"、4=base64 签名、5=1），
+// 不猜业务名，字段名仅作占位。样本见 docs/reference/protocol/fixtures/ 与 capture.md。
+message AnonUserInfo {
+  uint32 kind = 1;
+  string token = 2;
+  string tag = 3;
+  string sign = 4;
+  uint32 flag = 5;
+}
+
+message Base {
+  string name = 1;
+  string face = 2;
+  int32 name_color = 3;
+  bool is_mystery = 4;
+  RiskCtrlInfo risk_ctrl_info = 5;
+  AccountInfo origin_info = 6;
+  OfficialInfo official_info = 7;
+  string name_color_str = 8;
+}
+
+message Medal {
+  string name = 1;
+  int64 level = 2;
+  int64 color_start = 3;
+  int64 color_end = 4;
+  int64 color_border = 5;
+  int64 color = 6;
+  int64 id = 7;
+  HaveMedalType typ = 8;
+  int64 is_light = 9;
+  int64 ruid = 10;
+  int64 guard_level = 11;
+  int64 score = 12;
+  string guard_icon = 13;
+  string honor_icon = 14;
+  string v2_medal_color_start = 15;
+  string v2_medal_color_end = 16;
+  string v2_medal_color_border = 17;
+  string v2_medal_color_text = 18;
+  string v2_medal_color_level = 19;
+  int64 user_receive_count = 20;
+}
+
+message Wealth {
+  int64 level = 1;
+  string dm_icon_key = 2;
+}
+
+message Title {
+  string OldTitleCssId = 1;
+  string TitleCssId = 2;
+}
+
+message Guard {
+  int64 level = 1;
+  string expired_str = 2;
+}
+
+message UserHeadFrame {
+  int64 id = 1;
+  string frame_img = 2;
+}
+
+message GuardLeader {
+  bool is_guard_leader = 1;
+}
+
+message RiskCtrlInfo {
+  string name = 1;
+  string face = 2;
+}
+
+message AccountInfo {
+  string name = 1;
+  string face = 2;
+}
+
+message OfficialInfo {
+  int64 role = 1;
+  string title = 2;
+  string desc = 3;
+  int64 type = 4;
+}
+
+enum HaveMedalType {
+  Medal_Common = 0;
+  Medal_Group = 1;
+}
