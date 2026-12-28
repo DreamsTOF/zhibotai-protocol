@@ -8,29 +8,46 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
-const protoDir = resolve(root, 'docs/reference/protocol')
-const out = resolve(root, 'packages/plugins/bili-receiver/src/proto-text.ts')
-
-const FILES = [
+export const PROTO_DIR = 'docs/reference/protocol'
+export const OUTPUT_FILE = 'packages/plugins/bili-receiver/src/proto-text.ts'
+/** 真源清单：新增 proto 必须同时登记到这里，proto-codegen 门禁会核对目录里没有漏网文件。 */
+export const PROTO_FILES = [
   ['SEND_GIFT_V2_PROTO', 'SEND_GIFT_V2.proto'],
   ['INTERACT_WORD_V2_PROTO', 'INTERACT_WORD_V2.proto'],
   ['ONLINE_RANK_V3_PROTO', 'ONLINE_RANK_V3.proto'],
 ]
 
-const lines = [
-  '// 生成物，勿手改。重新生成：node tools/codegen/proto-text.mjs',
-  '// 唯一真源：docs/reference/protocol/*.proto。',
-  '//',
-  '// why 内联：插件在主进程模块加载期就需要 proto 定义；运行时按仓库路径读文件在打包后必然 ENOENT。',
-]
-for (const pair of FILES) {
-  const name = pair[0]
-  const file = pair[1]
-  const text = readFileSync(resolve(protoDir, file), 'utf8')
-  lines.push('')
-  lines.push('/** ' + file + ' 的原文。 */')
-  lines.push('export const ' + name + ' = ' + JSON.stringify(text))
+/** 生成物正文：门禁与写盘共用同一份渲染，避免两处各拼一次模板。 */
+export function renderProtoText(files, readProto) {
+  const lines = [
+    '// 生成物，勿手改。重新生成：node tools/codegen/proto-text.mjs；唯一真源：docs/reference/protocol/*.proto。',
+    '// why 内联：插件在主进程模块加载期就需要 proto 定义；运行时按仓库路径读文件在打包后必然 ENOENT。',
+  ]
+  for (const [name, file] of files) {
+    lines.push('', '/** ' + file + ' 的原文。 */', 'export const ' + name + ' = ' + JSON.stringify(readProto(file)))
+  }
+  return lines.join('\n') + '\n'
 }
-writeFileSync(out, lines.join('\n') + '\n')
-console.log('generated', out)
+
+const isDirectRun = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+if (isDirectRun) {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+  const expected = renderProtoText(PROTO_FILES, (file) => readFileSync(resolve(root, PROTO_DIR, file), 'utf8'))
+  const out = resolve(root, OUTPUT_FILE)
+  if (process.argv.includes('--check')) {
+    let existing = null
+    try {
+      existing = readFileSync(out, 'utf8')
+    } catch {
+      existing = null
+    }
+    if (existing !== expected) {
+      process.stderr.write('proto-text 生成物过期：' + OUTPUT_FILE + '（运行 node tools/codegen/proto-text.mjs 重新生成）\n')
+      process.exit(1)
+    }
+    process.stdout.write('proto-text 校验通过：' + PROTO_FILES.length + ' 个 proto 与生成物逐字一致\n')
+    process.exit(0)
+  }
+  writeFileSync(out, expected)
+  process.stdout.write('已生成 ' + OUTPUT_FILE + '\n')
+}

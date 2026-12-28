@@ -45,6 +45,11 @@ async function runOne(gate, ctx) {
     const result = (await gate.run(ctx)) ?? {}
     const problems = Array.isArray(result.problems) ? result.problems : []
     const notes = Array.isArray(result.notes) ? result.notes : []
+    const scanned = typeof result.scanned === 'number' ? result.scanned : null
+    if (problems.length === 0) {
+      if (scanned === null) problems.push('门禁未上报 scanned 扫描面计数（无法证明判据非空转）')
+      else if (scanned <= 0) problems.push('扫描面为空（scanned=' + scanned + '）：判据可能已与代码脱节')
+    }
     const ok = result.ok ?? problems.length === 0
     return { ok: ok && problems.length === 0, problems, notes }
   } catch (error) {
