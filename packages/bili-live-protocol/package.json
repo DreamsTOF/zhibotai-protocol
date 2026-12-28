@@ -9,6 +9,7 @@
   "types": "./src/index.ts",
   "dependencies": {
     "@zbt/core": "workspace:*",
-    "@zbt/live-domain-model": "workspace:*"
+    "@zbt/live-domain-model": "workspace:*",
+    "protobufjs": "^7.6.6"
   }
 }

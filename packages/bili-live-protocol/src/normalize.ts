@@ -1,11 +1,13 @@
 // B 站原始消息 → @zbt/live-domain-model 的 canonical 事件（纯函数：不读时钟、不碰网络与库）。
-// 只做最小可用子集：明文 JSON 的 DANMU_MSG / SEND_GIFT / INTERACT_WORD / GUARD_BUY / SUPER_CHAT_MESSAGE / 点赞 / 在线人数 / 播态。
+// 只做最小可用子集：明文 JSON 的 DANMU_MSG / SEND_GIFT / INTERACT_WORD / GUARD_BUY / SUPER_CHAT_MESSAGE / 点赞 / 在线人数 / 播态，以及 data.pb 的 SEND_GIFT_V2 / INTERACT_WORD_V2 / ONLINE_RANK_V3。
 // 缺字段一律不臆造：认不出的 cmd 与缺关键字段的帧返回空事件。
 
 import type { JsonValue } from '@zbt/core'
 import { isPositiveUid, parseJsonLossless, uidText } from '@zbt/core'
 import type { CanonicalEvent, GuardTier, LiveUser, Money } from '@zbt/live-domain-model'
 import { DANMAKU_CMD_NAMES, FOLLOW_MSG_TYPES, GUARD_GIFT_NAMES, PLATFORM_BILIBILI } from './constants'
+import { decodeInteractWord, decodeOnlineRankV3, decodeSendGiftV2 } from './pb'
+import type { InteractWordSnapshot, OnlineRankSnapshot, SendGiftSnapshot } from './pb'
 
 export type BiliRoomStatus = 'live' | 'preparing' | 'cutoff' | 'lock'
 
@@ -23,6 +25,8 @@ export interface NormalizedBiliFrame {
   readonly follow: FollowFact | null
   readonly roomStatus: BiliRoomStatus | null
   readonly watched: number | null
+  /** ONLINE_RANK_V3 解码出的高能榜快照（canonical 词表无对应 kind，作为采集附带事实）。 */
+  readonly onlineRank: OnlineRankSnapshot | null
 }
 
 function recordOf(value: JsonValue | undefined | unknown): Record<string, JsonValue> | null {
@@ -134,7 +138,7 @@ function liveUser(uid: string, name: string, face: string | null): LiveUser {
 }
 
 function frame(cmd: string, events: readonly CanonicalEvent[], extra: Partial<NormalizedBiliFrame> = {}): NormalizedBiliFrame {
-  return { cmd, events, follow: null, roomStatus: null, watched: null, ...extra }
+  return { cmd, events, follow: null, roomStatus: null, watched: null, onlineRank: null, ...extra }
 }
 
 function normalizeDanmu(cmd: string, payload: Record<string, JsonValue>, receivedAt: number, anchorUid: string): NormalizedBiliFrame {
@@ -373,6 +377,109 @@ function normalizeOnlineCount(cmd: string, payload: Record<string, JsonValue>, r
   return frame(cmd, [event])
 }
 
+/** data.pb 的 base64 文本 → 字节；缺字段或空串返回 null。 */
+function pbPayloadBytes(payload: Record<string, JsonValue>): Uint8Array | null {
+  const data = recordOf(payload.data)
+  if (data === null) return null
+  const pb = data.pb
+  if (typeof pb !== 'string' || pb === '') return null
+  return Buffer.from(pb, 'base64')
+}
+
+/** 盲盒盒价：original_gift_price 优先，缺省按 total_coin / num 向上取整。 */
+function resolveBlindPrice(original: number, totalCoin: number, num: number): number {
+  if (original > 0) return original
+  if (totalCoin > 0 && num > 0) return Math.ceil(totalCoin / num)
+  return 0
+}
+
+/** SEND_GIFT_V2 的 data.pb → 逐件 gift.received：盲盒按 price×num，普通礼物优先 total_coin，缺省 price×num。 */
+function normalizeGiftPb(
+  cmd: string,
+  payload: Record<string, JsonValue>,
+  receivedAt: number,
+  anchorUid: string,
+  pb: SendGiftSnapshot,
+): NormalizedBiliFrame {
+  const data = recordOf(payload.data) ?? {}
+  const frameId = frameMsgId(payload)
+  const uid = pb.uid
+  const uname = pb.uname
+  const face = httpsUrl(pb.face ?? '')
+  const guardLevel =
+    numberOf(data.guard_level) || pb.guardLevel || (pb.gifts[0] === undefined ? 0 : guardGiftLevel(pb.gifts[0].giftId))
+  const medalTarget = pb.medalTargetId ?? ''
+  const isFanMedal = isPositiveUid(medalTarget) && medalTarget === anchorUid
+  const blindName = pb.blindGiftName ?? ''
+  const isBlind = blindName !== ''
+  const events: CanonicalEvent[] = pb.gifts.map((item, index) => {
+    const coin = coinTypeOf(item.coinType)
+    const totalPrice = isBlind ? item.price * item.num : item.totalCoin > 0 ? item.totalCoin : item.price * item.num
+    const blindPrice = isBlind ? resolveBlindPrice(pb.blindGiftPrice, item.totalCoin, item.num) : 0
+    const msgId =
+      item.tid !== '' ? item.tid : frameId === '' ? '' : pb.gifts.length > 1 ? frameId + ':' + String(index) : frameId
+    const fields: Record<string, unknown> = {
+      cmd: 'SEND_GIFT_V2',
+      coinType: coin.coinType,
+      guardLevel,
+      isBlindGift: isBlind,
+      blindGiftName: blindName,
+      blindPrice,
+      msgId,
+      isFanMedal,
+    }
+    if (pb.medalLevel > 0) fields.medalLevel = pb.medalLevel
+    if (isPositiveUid(medalTarget)) fields.medalRuid = medalTarget
+    if (pb.wealthLevel !== null && pb.wealthLevel > 0) fields.wealthLevel = pb.wealthLevel
+    if (coin.unknown) fields.degraded = 'gift_coin_type=' + coin.raw
+    return {
+      kind: 'gift.received',
+      platform: PLATFORM_BILIBILI,
+      receivedAt,
+      user: liveUser(uid, uname, face),
+      giftId: String(item.giftId),
+      giftName: item.giftName,
+      count: item.num,
+      price: { amount: item.price, currency: coin.currency },
+      totalPrice: { amount: totalPrice, currency: coin.currency },
+      data: fields,
+    }
+  })
+  return frame(cmd, events)
+}
+
+/** INTERACT_WORD_V2 的 data.pb → danmaku.received；msgType / 舰长等级 / 粉丝牌归属与明文帧同口径。 */
+function normalizeInteractPb(
+  cmd: string,
+  receivedAt: number,
+  anchorUid: string,
+  pb: InteractWordSnapshot,
+): NormalizedBiliFrame {
+  const uid = pb.uid
+  const uname = pb.uname
+  const msgType = pb.msgType
+  if (uid === '0' && msgType === 0) return frame(cmd, [])
+  const face = httpsUrl(pb.face ?? '')
+  const guardLevel = pb.guardLevel ?? 0
+  const medalTarget = pb.fansMedalTargetId ?? ''
+  const medalLevel = pb.medalLevel
+  const isFollow = isFollowMsgType(msgType)
+  const fields: Record<string, unknown> = { cmd: 'INTERACT_WORD', msgType, isFollow }
+  if (guardLevel > 0) fields.guardLevel = guardLevel
+  if (medalLevel > 0) fields.medalLevel = medalLevel
+  if (isPositiveUid(medalTarget)) fields.medalRuid = medalTarget
+  fields.isFanMedal = isPositiveUid(medalTarget) && medalTarget === anchorUid
+  const event: CanonicalEvent = {
+    kind: 'danmaku.received',
+    platform: PLATFORM_BILIBILI,
+    receivedAt,
+    user: liveUser(uid, uname, face),
+    text: '',
+    data: fields,
+  }
+  return frame(cmd, [event], { follow: isFollow ? { uid, name: uname, followType: msgType } : null })
+}
+
 const ROOM_STATUS: Readonly<Record<string, BiliRoomStatus>> = {
   LIVE: 'live',
   PREPARING: 'preparing',
@@ -409,11 +516,27 @@ export function normalizeBiliMessage(
     case 'DANMU_MSG_MIRROR':
       return normalizeDanmu(cmd, payload, receivedAt, anchorUid)
     case 'SEND_GIFT':
-    case 'SEND_GIFT_V2':
       return normalizeGift(cmd, payload, receivedAt, anchorUid)
+    case 'SEND_GIFT_V2': {
+      const bytes = pbPayloadBytes(payload)
+      if (bytes === null) return normalizeGift(cmd, payload, receivedAt, anchorUid)
+      try {
+        return normalizeGiftPb(cmd, payload, receivedAt, anchorUid, decodeSendGiftV2(bytes))
+      } catch {
+        return frame(cmd, [])
+      }
+    }
     case 'INTERACT_WORD':
-    case 'INTERACT_WORD_V2':
       return normalizeInteract(cmd, payload, receivedAt, anchorUid)
+    case 'INTERACT_WORD_V2': {
+      const bytes = pbPayloadBytes(payload)
+      if (bytes === null) return normalizeInteract(cmd, payload, receivedAt, anchorUid)
+      try {
+        return normalizeInteractPb(cmd, receivedAt, anchorUid, decodeInteractWord(bytes))
+      } catch {
+        return frame(cmd, [])
+      }
+    }
     case 'GUARD_BUY':
       return normalizeGuardBuy(cmd, payload, receivedAt, anchorUid)
     case 'SUPER_CHAT_MESSAGE':
@@ -423,6 +546,15 @@ export function normalizeBiliMessage(
       return normalizeLike(cmd, payload, receivedAt)
     case 'ONLINE_RANK_COUNT':
       return normalizeOnlineCount(cmd, payload, receivedAt)
+    case 'ONLINE_RANK_V3': {
+      const bytes = pbPayloadBytes(payload)
+      if (bytes === null) return frame(cmd, [])
+      try {
+        return frame(cmd, [], { onlineRank: decodeOnlineRankV3(bytes) })
+      } catch {
+        return frame(cmd, [])
+      }
+    }
     case 'WATCHED_CHANGE': {
       const data = recordOf(payload.data) ?? {}
       return frame(cmd, [], { watched: has(data.num) ? numberOf(data.num) : null })
