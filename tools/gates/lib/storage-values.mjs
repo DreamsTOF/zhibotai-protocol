@@ -17,8 +17,11 @@ const concat = (a, b) => product(a, b, (x, y) => x + y)
 export function createSqlResolver(ts, checker, sourceFiles) {
   const K = ts.SyntaxKind
   const narrowed = Symbol("narrowed property")
+  const symbolOf = node => ts.isIdentifier(node) && ts.isShorthandPropertyAssignment(node.parent) && node.parent.name === node
+    ? checker.getShorthandAssignmentValueSymbol(node.parent)
+    : checker.getSymbolAtLocation(node)
   const declarations = node => {
-    let sym = checker.getSymbolAtLocation(node)
+    let sym = symbolOf(node)
     if (sym?.flags & ts.SymbolFlags.Alias) sym = checker.getAliasedSymbol(sym)
     return sym?.declarations ?? []
   }
@@ -34,7 +37,7 @@ export function createSqlResolver(ts, checker, sourceFiles) {
       const index = new Map()
       function visit(n) {
         if (ts.isIdentifier(n)) {
-          const symbol = checker.getSymbolAtLocation(n)
+          const symbol = symbolOf(n)
           if (!index.has(symbol)) index.set(symbol, [])
           index.get(symbol).push(n)
         }
@@ -43,7 +46,7 @@ export function createSqlResolver(ts, checker, sourceFiles) {
       visit(file)
       refsByFile.set(file, index)
     }
-    return refsByFile.get(file).get(checker.getSymbolAtLocation(name)) ?? []
+    return refsByFile.get(file).get(symbolOf(name)) ?? []
   }
   const unwrap = n => {
     while (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isSatisfiesExpression(n) ||
@@ -107,6 +110,20 @@ export function createSqlResolver(ts, checker, sourceFiles) {
       const field = env.get(narrowed)
       if (field?.decl === d && field.name === property) return field.values
       if (env.has(d)) {
+        // Actual argument substitution is only valid for an immutable formal.
+        // A reassignment or mutation in the helper would otherwise silently
+        // replace the real SQL at the sink with the earlier caller argument.
+        if (ts.isParameter(d) && ts.isIdentifier(d.name)) {
+          if (property !== null) checkedRecord(d.name)
+          for (const ref of refs(d.name)) {
+            let lhs=ref, parent=lhs.parent
+            while ((ts.isPropertyAccessExpression(parent)||ts.isElementAccessExpression(parent))&&parent.expression===lhs) {
+              lhs=parent;parent=lhs.parent
+            }
+            if ((ts.isBinaryExpression(parent)&&parent.left===lhs&&parent.operatorToken.kind>=K.FirstAssignment&&parent.operatorToken.kind<=K.LastAssignment)||
+                ts.isPostfixUnaryExpression(parent)||ts.isPrefixUnaryExpression(parent)||ts.isDeleteExpression(parent)) refuse()
+          }
+        }
         const v = env.get(d)
         if (Array.isArray(v)) { if (property !== null) refuse(); return v }
         return evaluate(v.node, v.env, property)
@@ -273,6 +290,10 @@ export function createSqlResolver(ts, checker, sourceFiles) {
     value = value.replace(/"[A-Za-z_][A-Za-z_0-9]*"/g,'col')
     if (/[;"`\[\]]|--|\/\*/.test(value) || /\b(?:FROM|JOIN|SELECT|WITH|UNION|UPDATE|INTO|INSERT|REPLACE|DELETE|ATTACH|PRAGMA)\b/i.test(value)) return false
     const t=value.replace(/'(?:[^']|'')*'/g,'0')
+    // SQLite permits "row IN table" in addition to IN (...). The former
+    // is a physical read (SQLite also accepts main.table); preserve it for
+    // storage-sql instead of summarizing it as a relation-free predicate.
+    if (/\bIN\b(?!\s*\()/i.test(t)) return false
     if (!/(?:[=<>?]|\bIN\s*\()/i.test(t) || t.includes("'") || /[^\w\s(),.=<>!?+*/|-]/.test(t)) return false
     let depth=0
     for (const c of t) { if(c==='(') depth++; if(c===')' && --depth<0) return false }
