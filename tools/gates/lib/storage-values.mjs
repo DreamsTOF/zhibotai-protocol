@@ -14,6 +14,39 @@ function product(a, b, combine) {
 }
 const concat = (a, b) => product(a, b, (x, y) => x + y)
 
+// Both concrete helper argument substitution and registered generic SQL
+// forwarding require the same proof: no executable assignment to the formal.
+// Follow ordinary assignment patterns as well as direct/property assignments.
+export function immutableSqlFormal(ts, references) {
+  const K = ts.SyntaxKind
+  if (!references.length) return false
+  for (const ref of references) {
+    let lhs = ref, parent = lhs.parent
+    while (parent && (
+      ((ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) && parent.expression === lhs) ||
+      ((ts.isParenthesizedExpression(parent) || ts.isAsExpression(parent) || ts.isNonNullExpression(parent)) && parent.expression === lhs) ||
+      (ts.isArrayLiteralExpression(parent) && parent.elements.includes(lhs)) ||
+      (ts.isShorthandPropertyAssignment(parent) && parent.name === lhs) ||
+      (ts.isPropertyAssignment(parent) && parent.initializer === lhs) ||
+      (ts.isObjectLiteralExpression(parent) && parent.properties.includes(lhs)) ||
+      (ts.isSpreadElement(parent) && parent.expression === lhs) ||
+      (ts.isSpreadAssignment(parent) && parent.expression === lhs)
+    )) {
+      lhs = parent
+      parent = lhs.parent
+    }
+    if (!parent) continue
+    if ((ts.isBinaryExpression(parent) && parent.left === lhs &&
+         parent.operatorToken.kind >= K.FirstAssignment && parent.operatorToken.kind <= K.LastAssignment) ||
+        (ts.isPostfixUnaryExpression(parent) && parent.operand === lhs) ||
+        (ts.isPrefixUnaryExpression(parent) && parent.operand === lhs &&
+         [K.PlusPlusToken, K.MinusMinusToken].includes(parent.operator)) ||
+        (ts.isDeleteExpression(parent) && parent.expression === lhs) ||
+        ((ts.isForOfStatement(parent) || ts.isForInStatement(parent)) && parent.initializer === lhs)) return false
+  }
+  return true
+}
+
 export function createSqlResolver(ts, checker, sourceFiles) {
   const K = ts.SyntaxKind
   const narrowed = Symbol("narrowed property")
@@ -115,14 +148,7 @@ export function createSqlResolver(ts, checker, sourceFiles) {
         // replace the real SQL at the sink with the earlier caller argument.
         if (ts.isParameter(d) && ts.isIdentifier(d.name)) {
           if (property !== null) checkedRecord(d.name)
-          for (const ref of refs(d.name)) {
-            let lhs=ref, parent=lhs.parent
-            while ((ts.isPropertyAccessExpression(parent)||ts.isElementAccessExpression(parent))&&parent.expression===lhs) {
-              lhs=parent;parent=lhs.parent
-            }
-            if ((ts.isBinaryExpression(parent)&&parent.left===lhs&&parent.operatorToken.kind>=K.FirstAssignment&&parent.operatorToken.kind<=K.LastAssignment)||
-                ts.isPostfixUnaryExpression(parent)||ts.isPrefixUnaryExpression(parent)||ts.isDeleteExpression(parent)) refuse()
-          }
+          if (!immutableSqlFormal(ts, refs(d.name))) refuse()
         }
         const v = env.get(d)
         if (Array.isArray(v)) { if (property !== null) refuse(); return v }
