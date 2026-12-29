@@ -3,7 +3,13 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { INTERACT_WORD_V2_PROTO, ONLINE_RANK_V3_PROTO, SEND_GIFT_V2_PROTO } from './proto-text'
 
-// 内联 proto 是 docs 真源的本地副本：漂移会让字段号对不上，这里逐字对账。
+/**
+ * 内联 proto 与真源的一致性检查。
+ *
+ * why 需要这条测试：proto-text.ts 是生成物，而「生成物与真源漂移」是这类内联方案唯一的失效模式
+ * （改了 .proto 忘了重新生成 → 解码字段号对不上，线上表现为礼物/互动字段静默缺失）。
+ * 测试只在仓库内可跑（真源文件存在时），打包产物里不依赖它。
+ */
 const PROTO_DIR = fileURLToPath(new URL('../../../docs/reference/protocol/', import.meta.url))
 
 describe('内联 proto 与真源一致', () => {
