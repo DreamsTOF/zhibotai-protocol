@@ -1,21 +1,18 @@
-// WBI 签名：取弹幕服务器信息等接口需要 wts 与 w_rid 才能通过风控。
+// WBI 签名：B 站接口（getDanmuInfo）必须带 wts + w_rid 才能通过风控。
 
 import { createHash } from 'node:crypto'
 import type { JsonValue } from '@zbt/core'
 import { WBI_MIXIN_TAB } from './constants'
 
-function recordOf(value: JsonValue | undefined): Record<string, JsonValue> | null {
-  return value !== null && value !== undefined && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, JsonValue>)
-    : null
-}
-
-/** 从 nav 响应解析 WBI 的 img/sub key（取 URL 文件名主体）。 */
+/** 从 nav 响应取 (img_key, sub_key)：取 data.wbi_img 的两个 URL 的文件名主体。 */
 export function keysFromNav(payload: JsonValue): { imgKey: string; subKey: string } | null {
-  const data = recordOf(recordOf(payload)?.data)
-  const wbi = recordOf(data?.wbi_img)
-  const img = wbi?.img_url
-  const sub = wbi?.sub_url
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return null
+  const data = (payload as Record<string, JsonValue>).data
+  if (data === null || data === undefined || typeof data !== 'object' || Array.isArray(data)) return null
+  const wbi = (data as Record<string, JsonValue>).wbi_img
+  if (wbi === null || wbi === undefined || typeof wbi !== 'object' || Array.isArray(wbi)) return null
+  const img = (wbi as Record<string, JsonValue>).img_url
+  const sub = (wbi as Record<string, JsonValue>).sub_url
   if (typeof img !== 'string' || typeof sub !== 'string') return null
   const imgKey = img.split('/').pop()?.split('.')[0]
   const subKey = sub.split('/').pop()?.split('.')[0]
@@ -23,7 +20,7 @@ export function keysFromNav(payload: JsonValue): { imgKey: string; subKey: strin
   return { imgKey, subKey }
 }
 
-/** 用固定置换表重排 img/sub key 并截取 32 位 mixin key。 */
+/** 原始 key 按固定混淆表重排，取前 32 字符作为 mixin key。 */
 export function mixinKey(imgKey: string, subKey: string): string {
   const raw = imgKey + subKey
   let key = ''
@@ -34,13 +31,8 @@ export function mixinKey(imgKey: string, subKey: string): string {
   return key.slice(0, 32)
 }
 
-/** 生成 WBI 签名：参数排序补 wts 后拼接 mixinKey 求 md5。 */
-export function sign(
-  params: ReadonlyArray<readonly [string, string]>,
-  imgKey: string,
-  subKey: string,
-  wts: number,
-): Array<[string, string]> {
+/** 签名：参数按键排序 + wts，md5(排序串 + mixinKey) 即 w_rid。 */
+export function sign(params: ReadonlyArray<readonly [string, string]>, imgKey: string, subKey: string, wts: number): Array<[string, string]> {
   const withTime: Array<[string, string]> = [...params.map(([key, value]) => [key, value] as [string, string]), ['wts', String(wts)]]
   withTime.sort((left, right) => (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0))
   const query = withTime.map(([key, value]) => key + '=' + value).join('&')
