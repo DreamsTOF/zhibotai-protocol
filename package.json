@@ -13,11 +13,11 @@
   "files": ["dist", "docs/reference/protocol", "tools/codegen", "README.md", "LICENSES", "REUSE.toml"],
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node scripts/fix-esm-extensions.mjs",
-    "prepare": "npm run build",
+    "check:dist": "npm run build && git diff --exit-code -- dist",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "gates": "node tools/gates/main.mjs gates",
-    "verify": "npm run typecheck && npm run test && npm run build && node tools/gates/main.mjs ci"
+    "verify": "npm run typecheck && npm run test && npm run check:dist && node tools/gates/main.mjs ci"
   },
   "dependencies": {
     "protobufjs": "^7.6.6"

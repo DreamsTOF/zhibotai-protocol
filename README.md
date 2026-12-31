@@ -13,7 +13,7 @@ B 站直播间协议层纯函数库：BLC 帧构建/解包（zlib/brotli 多子�
 { "dependencies": { "@zbt/bili-live-protocol": "github:DreamsTOF/zhibotai-protocol#v0.1.0" } }
 ```
 
-pnpm 安装 git 依赖时执行 `prepare` 构建出 `dist/`（JS + .d.ts）；包入口、类型与抓包 fixture 都由 package.json exports 暴露。
+`dist/`（JS + .d.ts）随仓库提交，消费方安装不需要运行构建脚本（pnpm 12 默认拦截 git 依赖的准备脚本；消费方只需按包名放行 protobufjs 的 `allowBuilds`）；包入口、类型与抓包 fixture 都由 package.json exports 暴露。
 
 ## 开发
 
@@ -31,7 +31,7 @@ node tools/gates/main.mjs ci
 
 ## 发版
 
-版本号在 `package.json`，发版时打同名 tag（如 `v0.1.0`）；消费方按 tag 固定引用。
+版本号在 `package.json`。发版流程：改版本号 → `pnpm check:dist`（重新构建并确认 `dist/` 与源码一致且无未提交差异）→ 提交 → 打同名 tag（如 `v0.1.0`）→ 推送；消费方按 tag 固定引用。
 
 ## 许可证
 

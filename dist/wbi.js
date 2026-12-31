@@ -1,0 +1,42 @@
+// WBI 签名：B 站接口（getDanmuInfo）必须带 wts + w_rid 才能通过风控。
+import { createHash } from 'node:crypto';
+import { WBI_MIXIN_TAB } from './constants.js';
+/** 从 nav 响应取 (img_key, sub_key)：取 data.wbi_img 的两个 URL 的文件名主体。 */
+export function keysFromNav(payload) {
+    if (payload === null || typeof payload !== 'object' || Array.isArray(payload))
+        return null;
+    const data = payload.data;
+    if (data === null || data === undefined || typeof data !== 'object' || Array.isArray(data))
+        return null;
+    const wbi = data.wbi_img;
+    if (wbi === null || wbi === undefined || typeof wbi !== 'object' || Array.isArray(wbi))
+        return null;
+    const img = wbi.img_url;
+    const sub = wbi.sub_url;
+    if (typeof img !== 'string' || typeof sub !== 'string')
+        return null;
+    const imgKey = img.split('/').pop()?.split('.')[0];
+    const subKey = sub.split('/').pop()?.split('.')[0];
+    if (imgKey === undefined || subKey === undefined || imgKey === '' || subKey === '')
+        return null;
+    return { imgKey, subKey };
+}
+/** 原始 key 按固定混淆表重排，取前 32 字符作为 mixin key。 */
+export function mixinKey(imgKey, subKey) {
+    const raw = imgKey + subKey;
+    let key = '';
+    for (const index of WBI_MIXIN_TAB) {
+        const char = raw[index];
+        if (char !== undefined)
+            key += char;
+    }
+    return key.slice(0, 32);
+}
+/** 签名：参数按键排序 + wts，md5(排序串 + mixinKey) 即 w_rid。 */
+export function sign(params, imgKey, subKey, wts) {
+    const withTime = [...params.map(([key, value]) => [key, value]), ['wts', String(wts)]];
+    withTime.sort((left, right) => (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0));
+    const query = withTime.map(([key, value]) => key + '=' + value).join('&');
+    const rid = createHash('md5').update(query + mixinKey(imgKey, subKey)).digest('hex');
+    return [...withTime, ['w_rid', rid]];
+}
