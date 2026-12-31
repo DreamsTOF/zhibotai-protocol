@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { CanonicalEvent } from '@zbt/live-domain-model'
+import type { CanonicalEvent } from './domain/events'
 import { normalizeBiliMessage } from './normalize'
 import type { NormalizedBiliFrame } from './normalize'
 import protobuf from 'protobufjs'

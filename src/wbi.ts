@@ -1,7 +1,7 @@
 // WBI 签名：B 站接口（getDanmuInfo）必须带 wts + w_rid 才能通过风控。
 
 import { createHash } from 'node:crypto'
-import type { JsonValue } from '@zbt/core'
+import type { JsonValue } from './shared/json'
 import { WBI_MIXIN_TAB } from './constants'
 
 /** 从 nav 响应取 (img_key, sub_key)：取 data.wbi_img 的两个 URL 的文件名主体。 */

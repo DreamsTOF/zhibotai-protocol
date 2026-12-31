@@ -2,7 +2,8 @@
 // 字段号不在这里手写：.proto 是唯一真源（docs/reference/protocol/*.proto），运行时由 protobufjs 解析并解码；本文件只保留「生成类型 → 本仓业务结构」的映射与口径归一（数量缺省 1、0 级舰长归一 null）。
 
 import protobuf from 'protobufjs'
-import { AppError, isPositiveUid, uidText } from '@zbt/core'
+import { AppError } from './error'
+import { isPositiveUid, uidText } from './shared/json'
 import { INTERACT_WORD_V2_PROTO, ONLINE_RANK_V3_PROTO, SEND_GIFT_V2_PROTO } from './proto-text'
 
 // proto 原文由 tools/codegen/proto-text.mjs 从 docs/reference/protocol 生成内联（见 proto-text.ts 头部）。

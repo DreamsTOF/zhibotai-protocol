@@ -1,7 +1,7 @@
 // 构造认证/心跳帧与解析弹幕服务器地址（纯函数，无网络访问）。
 
-import type { JsonValue } from '@zbt/core'
-import { isPositiveUid, uidText } from '@zbt/core'
+import type { JsonValue } from './shared/json'
+import { isPositiveUid, uidText } from './shared/json'
 import {
   AUTH_PROTO_VER,
   HEARTBEAT_BODY,

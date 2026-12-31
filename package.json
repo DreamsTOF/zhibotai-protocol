@@ -1,0 +1,30 @@
+{
+  "name": "@zbt/bili-live-protocol",
+  "version": "0.1.0",
+  "description": "B 站直播间协议帧 / WBI 签名 / protobuf 解码 / canonical 事件归一化纯函数库",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=26.0.0" },
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./fixtures/online-rank-v3.sample.hex": "./docs/reference/protocol/fixtures/online-rank-v3.sample.hex"
+  },
+  "types": "./dist/index.d.ts",
+  "files": ["dist", "docs/reference/protocol", "tools/codegen", "README.md", "LICENSES", "REUSE.toml"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/fix-esm-extensions.mjs",
+    "prepare": "npm run build",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "gates": "node tools/gates/main.mjs gates",
+    "verify": "npm run typecheck && npm run test && npm run build && node tools/gates/main.mjs ci"
+  },
+  "dependencies": {
+    "protobufjs": "^7.6.6"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

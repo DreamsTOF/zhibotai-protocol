@@ -9,7 +9,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const PROTO_DIR = 'docs/reference/protocol'
-export const OUTPUT_FILE = 'packages/bili-live-protocol/src/proto-text.ts'
+export const OUTPUT_FILE = 'src/proto-text.ts'
 /** 真源清单：新增 proto 必须同时登记到这里，proto-codegen 门禁会核对目录里没有漏网文件。 */
 export const PROTO_FILES = [
   ['SEND_GIFT_V2_PROTO', 'SEND_GIFT_V2.proto'],

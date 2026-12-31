@@ -10,7 +10,7 @@ import { INTERACT_WORD_V2_PROTO, ONLINE_RANK_V3_PROTO, SEND_GIFT_V2_PROTO } from
  * （改了 .proto 忘了重新生成 → 解码字段号对不上，线上表现为礼物/互动字段静默缺失）。
  * 测试只在仓库内可跑（真源文件存在时），打包产物里不依赖它。
  */
-const PROTO_DIR = fileURLToPath(new URL('../../../docs/reference/protocol/', import.meta.url))
+const PROTO_DIR = fileURLToPath(new URL('../docs/reference/protocol/', import.meta.url))
 
 describe('内联 proto 与真源一致', () => {
   it('SEND_GIFT_V2.proto 与内联常量逐字相同', () => {

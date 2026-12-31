@@ -1,10 +1,11 @@
-// B 站原始消息 → @zbt/live-domain-model 的 canonical 事件（纯函数：不读时钟、不碰网络与库）。
+// B 站原始消息 → 本包 canonical 事件（纯函数：不读时钟、不碰网络与库）。
 // 只做最小可用子集：明文 JSON 的 DANMU_MSG / SEND_GIFT / INTERACT_WORD / GUARD_BUY / SUPER_CHAT_MESSAGE / 点赞 / 在线人数 / 播态，以及 data.pb 的 SEND_GIFT_V2 / INTERACT_WORD_V2 / ONLINE_RANK_V3。
 // 缺字段一律不臆造：认不出的 cmd 与缺关键字段的帧返回空事件。
 
-import type { JsonValue } from '@zbt/core'
-import { isPositiveUid, parseJsonLossless, uidText } from '@zbt/core'
-import type { CanonicalEvent, GuardTier, LiveUser, Money } from '@zbt/live-domain-model'
+import type { JsonValue } from './shared/json'
+import { isPositiveUid, parseJsonLossless, uidText } from './shared/json'
+import type { CanonicalEvent } from './domain/events'
+import type { GuardTier, LiveUser, Money } from './domain/value-objects'
 import { DANMAKU_CMD_NAMES, FOLLOW_MSG_TYPES, GUARD_GIFT_NAMES, PLATFORM_BILIBILI } from './constants'
 import { decodeInteractWord, decodeOnlineRankV3, decodeSendGiftV2 } from './pb'
 import type { InteractWordSnapshot, OnlineRankSnapshot, SendGiftSnapshot } from './pb'

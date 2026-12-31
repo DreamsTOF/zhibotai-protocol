@@ -165,7 +165,7 @@ describe('ONLINE_RANK_V3 解码', () => {
   })
 
   it('真实抓包帧（docs/reference/protocol/fixtures）解出榜单，score 保持字符串', () => {
-    const file = fileURLToPath(new URL('../../../docs/reference/protocol/fixtures/online-rank-v3.sample.hex', import.meta.url))
+    const file = fileURLToPath(new URL('../docs/reference/protocol/fixtures/online-rank-v3.sample.hex', import.meta.url))
     expect(existsSync(file), file).toBe(true)
     const decoded = decodeOnlineRankV3(Buffer.from(readFileSync(file, 'utf8').trim(), 'hex'))
     expect(decoded.rankType).toBe('online_rank')
